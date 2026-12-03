@@ -71,7 +71,7 @@ class LootConfig(ab.Config):
     look_card_s: list = field(default_factory=lambda: [0.7, 1.6, 5.0])
     # ten sam przycisk ponownie dopiero po tylu s (gdy gra nie zareagowała)
     retry_after_s: float = 8.0
-    swipe_ms: list = field(default_factory=lambda: [550, 1100])   # sam ruch palca
+    swipe_ms: list = field(default_factory=lambda: [600, 1400])   # sam ruch palca
     # bez zmiany ekranu przez tyle s -> zapis zrzutu do loot_bot/debug
     stuck_after_s: float = 240.0
 
@@ -269,42 +269,69 @@ def human_drag_path(x1: int, y1: int, x2: int, y2: int, ms: int,
                     k: float = 1.0) -> list[tuple[int, int, float]]:
     """Ścieżka palca jak u człowieka: [(x, y, pauza_s_przed_punktem)].
 
-    - łuk (krzywa Béziera z losowym wygięciem w górę/dół), nie prosta,
-    - profil prędkości "minimum jerk": powolny start, szybki środek,
-      długie hamowanie (lekko asymetryczne - ręka szybciej rusza niż staje),
-    - drżenie palca (+-1-3 px), nierówne odstępy czasu między punktami,
-    - przytrzymanie po dotknięciu i przed puszczeniem, czasem lekkie
-      przejechanie za cel i cofnięcie.
+    - palec ląduje i lekko się poprawia (1-2 drobne ruchy w miejscu),
+    - tor: krzywa Béziera z dwoma losowymi punktami kontrolnymi - raz łuk,
+      raz "S", raz prawie prosto, z dryfem w pionie,
+    - prędkość: powolny start, szybki środek, długie hamowanie; na to losowe
+      wahania tempa i czasem zawahanie w połowie drogi,
+    - drżenie palca: płynne (skorelowane), nie skaczące punkt po punkcie,
+    - koniec: przytrzymanie, czasem za daleko i cofnięcie albo
+      dociśnięcie do końca toru.
     k = skala px (szerokość ekranu / 1080)."""
-    n = random.randint(9, 14)
-    bend = random.choice((-1, 1)) * random.uniform(8, 38) * k   # wygięcie łuku
-    cx = x1 + (x2 - x1) * random.uniform(0.35, 0.6)
-    cy = (y1 + y2) / 2 + bend
-    overshoot = random.random() < 0.3
+    r = random.uniform
     pts: list[tuple[int, int, float]] = [(x1, y1, 0.0)]
-    hold = random.uniform(0.06, 0.18)            # palec "łapie" gałkę
-    prev_s = 0.0
+    # 1) palec ląduje i się poprawia
+    cx0, cy0 = float(x1), float(y1)
+    for _ in range(random.choice((0, 1, 1, 2))):
+        cx0 += r(-6, 6) * k
+        cy0 += r(-5, 5) * k
+        pts.append((int(cx0), int(cy0), r(0.04, 0.14)))
+    hold = r(0.05, 0.2)
+
+    # 2) tor: dwa punkty kontrolne, każdy wygięty niezależnie
+    dx = x2 - cx0
+    shape = random.random()
+    amp = 0 if shape < 0.15 else r(15, 60) * k          # 15% prawie prosto
+    s1 = random.choice((-1, 1))
+    s2 = s1 if shape < 0.6 else -s1                      # łuk albo "S"
+    c1 = (cx0 + dx * r(0.2, 0.4), cy0 + s1 * amp * r(0.5, 1.0))
+    c2 = (cx0 + dx * r(0.55, 0.8), y2 + s2 * amp * r(0.3, 1.0))
+
+    n = random.randint(13, 20)
+    # tempo: minimum jerk z losowym zniekształceniem czasu
+    warp = r(0.75, 1.0)
+    hes_at = r(0.3, 0.7) if random.random() < 0.35 else None   # zawahanie
+    tremor = [0.0, 0.0]
+    prev_s, prev_tau = 0.0, 0.0
+    amp_t = r(1.5, 4.5) * k
     for i in range(1, n + 1):
-        tau = i / n
-        tau = tau ** random.uniform(0.85, 0.95) if i < n else 1.0   # szybciej rusza
-        s = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5            # minimum jerk
+        tau = (i / n) ** warp if i < n else 1.0
+        s = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5
         u = 1 - s
-        bx = u * u * x1 + 2 * u * s * cx + s * s * x2
-        by = u * u * y1 + 2 * u * s * cy + s * s * y2
-        jit = 0 if i == n else 2.5 * k
-        x = bx + random.uniform(-jit, jit)
-        y = by + random.uniform(-jit, jit)
-        dt = (s - prev_s) * ms / 1000 * random.uniform(0.75, 1.25)
-        prev_s = s
+        bx = u ** 3 * cx0 + 3 * u * u * s * c1[0] + 3 * u * s * s * c2[0] + s ** 3 * x2
+        by = u ** 3 * cy0 + 3 * u * u * s * c1[1] + 3 * u * s * s * c2[1] + s ** 3 * y2
+        # płynne drżenie (losowy spacer z wygaszaniem), znika przy końcu
+        tremor = [0.6 * t + r(-amp_t, amp_t) for t in tremor]
+        fade = 0.3 if i >= n - 1 else 1.0
+        x, y = bx + tremor[0] * fade, by + tremor[1] * fade
+        dt = (s - prev_s) * ms / 1000 * r(0.6, 1.4)
+        if hes_at is not None and prev_tau < hes_at <= tau:
+            dt += r(0.06, 0.25)          # zawahanie w połowie
+        prev_s, prev_tau = s, tau
         pts.append((int(round(x)), int(round(y)), hold + dt if i == 1 else dt))
-    if overshoot:  # lekko za daleko, potem cofnięcie
-        ox = random.uniform(8, 25) * k
-        pts[-1] = (int(x2 + ox), pts[-1][1] + random.randint(-3, 3), pts[-1][2])
-        pts.append((int(x2 + ox * random.uniform(0.1, 0.4)), y2 + random.randint(-3, 3),
-                    random.uniform(0.05, 0.12)))
-    # przytrzymanie przed puszczeniem (UP w tym samym miejscu)
+        hold = 0.0
+
+    # 3) koniec
+    end = random.random()
     lx, ly, _ = pts[-1]
-    pts.append((lx, ly, random.uniform(0.04, 0.16)))
+    if end < 0.3:      # za daleko i cofnięcie
+        ox = r(10, 35) * k
+        pts[-1] = (int(lx + ox), ly + random.randint(-4, 4), pts[-1][2])
+        pts.append((int(lx + ox * r(0.0, 0.4)), ly + random.randint(-4, 4), r(0.05, 0.15)))
+    elif end < 0.5:    # dociśnięcie jeszcze kawałek w prawo
+        pts.append((int(lx + r(4, 15) * k), ly + random.randint(-3, 3), r(0.08, 0.2)))
+    lx, ly, _ = pts[-1]
+    pts.append((lx + random.randint(-1, 1), ly + random.randint(-1, 1), r(0.04, 0.22)))
     return pts
 
 
