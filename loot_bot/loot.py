@@ -58,6 +58,7 @@ ACTIONS = {
     "card": "odkryta karta",
     "keep_current": "Keep Current",
     "tap_continue": "TAP TO CONTINUE",
+    "egg_keep": "Keep (jajko)",
 }
 
 
@@ -102,7 +103,7 @@ class LootBot(ab.ArenaBot):
         self.on_loot_frame = on_frame
         self.screens = screens.ScreenDetector(cfg.screen_threshold)
         self.stats = {"loot": 0, "fights": 0, "rooms": 0, "rifts": 0, "rifts_abyssal": 0,
-                      "drops": 0, "keep": 0, "runes": 0}
+                      "drops": 0, "keep": 0, "runes": 0, "eggs": 0}
         self.screen: str | None = "?"
         self._screen_since = time.monotonic()
         self._stuck_saved = False
@@ -189,6 +190,9 @@ class LootBot(ab.ArenaBot):
         elif name == "leave_room":
             self._tap("leave_room", det.button, img, 0.1, 0.22, det.score)
             self.stats["rooms"] += 1
+        elif name == "egg_keep":
+            self._tap("egg_keep", det.button, img, 0.25, 0.22, det.score)
+            self.stats["eggs"] = self.stats.get("eggs", 0) + 1
         elif name == "tap_continue":
             self._tap("tap_continue", screens.ref_rect(img, screens.CARD_AREA), img, 0.0, 0.0)
             self.stats["runes"] = self.stats.get("runes", 0) + 1

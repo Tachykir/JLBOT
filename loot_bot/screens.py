@@ -33,6 +33,8 @@ class ScreenDef:
 SCREENS: list[ScreenDef] = [
     ScreenDef("keep_current", "keep_current", (0, 1500, 1080, 1920), (-375, -50, 375, 50),
               "drop: Keep Current"),
+    ScreenDef("egg_keep", "keep_egg", (0, 1500, 1080, 1920), (-445, -55, 444, 48),
+              "jajko: Keep"),
     ScreenDef("reveal", "tap_reveal", (0, 1450, 1080, 1920), None, "drop: zakryta karta"),
     ScreenDef("tap_continue", "tap_continue", (0, 1350, 1080, 1920), None,
               "runa / nagroda: TAP TO CONTINUE"),
