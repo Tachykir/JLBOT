@@ -34,6 +34,8 @@ SCREENS: list[ScreenDef] = [
     ScreenDef("keep_current", "keep_current", (0, 1500, 1080, 1920), (-375, -50, 375, 50),
               "drop: Keep Current"),
     ScreenDef("reveal", "tap_reveal", (0, 1450, 1080, 1920), None, "drop: zakryta karta"),
+    ScreenDef("tap_continue", "tap_continue", (0, 1350, 1080, 1920), None,
+              "runa / nagroda: TAP TO CONTINUE"),
     ScreenDef("continue", "continue", (0, 1550, 1080, 1920), (-350, -55, 350, 55),
               "rift: CONTINUE"),
     ScreenDef("proceed", "proceed", (0, 1500, 1080, 1920), (-365, -48, 365, 46),

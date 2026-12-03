@@ -29,7 +29,7 @@ import arena_bot as ab
 
 CLICKS_FILE = loot.HERE / "clicks.json"
 SCREEN_NAMES = {d.name: d.label for d in screens.SCREENS}
-MAP_TEMPLATES = {"just_loot": "just_loot", "proceed": "proceed", "leave_room": "leave_room", "leave_confirm": "tap_again",
+MAP_TEMPLATES = {"just_loot": "just_loot", "proceed": "proceed", "leave_room": "leave_room", "leave_confirm": "tap_again", "tap_continue": "tap_continue",
                  "keep_current": "keep_current", "continue": "continue", "abyssal": "abyssal"}
 
 
@@ -316,7 +316,7 @@ class App:
             self.stats_var.set(f"JUST LOOT {s['loot']} · walki {s['fights']} · "
                                f"dropy {s['drops']}")
             self.stats2_var.set(f"pokoje opuszczone {s['rooms']} · rifty {s['rifts']} "
-                                f"(abyssal {s['rifts_abyssal']}) · Keep Current {s['keep']}")
+                                f"(abyssal {s['rifts_abyssal']}) · Keep Current {s['keep']} · runy {s['runes']}")
         elif not self.stats_var.get():
             self.stats_var.set("–")
         sess = sum(self.session_taps.values())

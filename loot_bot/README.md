@@ -12,6 +12,7 @@ ADB i harmonogramu).
 | Depth Rift | **ABYSSAL**, potem przeciągnięcie suwaka „SLIDE TO ENTER” w prawo |
 | walka w rifcie | czeka (przycisku STOP nigdy nie klika) |
 | Through the Rift | **CONTINUE** |
+| runa / nagroda „TAP TO CONTINUE” (np. Maxed Duplicate) | tap w środek ekranu |
 | drop: „Tap anywhere to reveal” | tap w kartę → tap w odkrytą kartę → **Keep Current** |
 
 Każde kliknięcie trafia w losowy punkt przycisku, z ludzkim czasem reakcji.
