@@ -29,7 +29,7 @@ import arena_bot as ab
 
 CLICKS_FILE = loot.HERE / "clicks.json"
 SCREEN_NAMES = {d.name: d.label for d in screens.SCREENS}
-MAP_TEMPLATES = {"just_loot": "just_loot", "proceed": "proceed", "leave_room": "leave_room",
+MAP_TEMPLATES = {"just_loot": "just_loot", "proceed": "proceed", "leave_room": "leave_room", "leave_confirm": "tap_again",
                  "keep_current": "keep_current", "continue": "continue", "abyssal": "abyssal"}
 
 

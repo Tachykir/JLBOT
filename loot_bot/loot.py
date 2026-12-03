@@ -50,6 +50,7 @@ ACTIONS = {
     "just_loot": "JUST LOOT",
     "proceed": "PROCEED",
     "leave_room": "LEAVE ROOM",
+    "leave_confirm": "TAP AGAIN TO LEAVE",
     "abyssal": "ABYSSAL",
     "rift_swipe": "suwak riftu",
     "continue": "CONTINUE",
@@ -69,7 +70,7 @@ class LootConfig(ab.Config):
     reaction_s: list = field(default_factory=lambda: [0.25, 0.6, 3.5])
     # szybsza reakcja na powtarzalne JUST LOOT i PROCEED (wprawiona ręka)
     fast_reaction_s: list = field(default_factory=lambda: [0.1, 0.28, 1.2])
-    fast_screens: list = field(default_factory=lambda: ["main", "proceed"])
+    fast_screens: list = field(default_factory=lambda: ["main", "proceed", "leave_confirm"])
     # po dłuższym namyśle (powyżej tylu s) sprawdź ekran jeszcze raz przed kliknięciem
     confirm_after_s: float = 0.7
     distraction_chance: float = 0.03
@@ -187,6 +188,8 @@ class LootBot(ab.ArenaBot):
         elif name == "leave_room":
             self._tap("leave_room", det.button, img, 0.1, 0.22, det.score)
             self.stats["rooms"] += 1
+        elif name == "leave_confirm":
+            self._tap("leave_confirm", det.button, img, 0.1, 0.22, det.score)
         elif name == "continue":
             self._tap("continue", det.button, img, score=det.score)
         elif name == "reveal":

@@ -8,7 +8,7 @@ ADB i harmonogramu).
 | ekran główny | tapnięcie **JUST LOOT** (pojedyncze, nie „hold ×50”) |
 | Entering combat / walka | czeka |
 | koniec walki | **PROCEED** |
-| Potion Chamber, Treasure Vault, Cursed Shrine | **LEAVE ROOM** |
+| Potion Chamber, Treasure Vault, Cursed Shrine | **LEAVE ROOM**, potem potwierdzenie **TAP AGAIN TO LEAVE** |
 | Depth Rift | **ABYSSAL**, potem przeciągnięcie suwaka „SLIDE TO ENTER” w prawo |
 | walka w rifcie | czeka (przycisku STOP nigdy nie klika) |
 | Through the Rift | **CONTINUE** |

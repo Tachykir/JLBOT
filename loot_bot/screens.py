@@ -39,6 +39,8 @@ SCREENS: list[ScreenDef] = [
     ScreenDef("proceed", "proceed", (0, 1500, 1080, 1920), (-365, -48, 365, 46),
               "koniec walki: PROCEED"),
     ScreenDef("rift", "depth_rift", (100, 300, 980, 560), None, "Depth Rift"),
+    ScreenDef("leave_confirm", "tap_again", (560, 0, 1080, 200), (-32, -31, 33, 28),
+              "pokój: TAP AGAIN TO LEAVE"),
     ScreenDef("leave_room", "leave_room", (600, 0, 1080, 200), (-30, -28, 33, 24),
               "pokój: LEAVE ROOM"),
     ScreenDef("main", "just_loot", (330, 1600, 750, 1920), (-15, -5, 15, 15),
