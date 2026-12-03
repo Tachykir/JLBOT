@@ -71,7 +71,7 @@ class LootConfig(ab.Config):
     look_card_s: list = field(default_factory=lambda: [0.7, 1.6, 5.0])
     # ten sam przycisk ponownie dopiero po tylu s (gdy gra nie zareagowała)
     retry_after_s: float = 8.0
-    swipe_ms: list = field(default_factory=lambda: [450, 900])
+    swipe_ms: list = field(default_factory=lambda: [550, 1100])   # sam ruch palca
     # bez zmiany ekranu przez tyle s -> zapis zrzutu do loot_bot/debug
     stuck_after_s: float = 240.0
 
@@ -246,13 +246,16 @@ class LootBot(ab.ArenaBot):
         x2 = random.randint(ex1, ex2)
         y2 = y1 + random.randint(-int(0.012 * img.shape[0]), int(0.012 * img.shape[0]))
         ms = random.randint(*self.cfg.swipe_ms)
-        self.adb.swipe(x1, y1, x2, y2, ms)
+        path = human_drag_path(x1, y1, x2, y2, ms, img.shape[1] / screens.REF_W)
+        if not self.adb.drag(path):
+            self.adb.swipe(x1, y1, x2, y2, ms)
         self.taps_sent["rift_swipe"] = self.taps_sent.get("rift_swipe", 0) + 1
         self._last_action["rift_swipe"] = time.monotonic()
         if self.on_click:
             self.on_click(ab.ClickEvent(self.cfg.serial, "rift_swipe", fx, fy, x1, y1, 1.0,
                                         img[ky1:ky2, kx1:kx2].copy()))
-        log.info("[%s] suwak riftu (%d, %d) -> (%d, %d) %d ms", self.tag, x1, y1, x2, y2, ms)
+        log.info("[%s] suwak riftu (%d, %d) -> (%d, %d) %d ms, %d punktów", self.tag,
+                 x1, y1, x2, y2, ms, len(path))
 
     def run(self) -> None:
         super().run()
@@ -260,6 +263,49 @@ class LootBot(ab.ArenaBot):
         log.info("[%s] podsumowanie: JUST LOOT %d, walki %d, pokoje %d, rifty %d (abyssal %d), "
                  "dropy %d", self.tag, s["loot"], s["fights"], s["rooms"], s["rifts"],
                  s["rifts_abyssal"], s["drops"])
+
+
+def human_drag_path(x1: int, y1: int, x2: int, y2: int, ms: int,
+                    k: float = 1.0) -> list[tuple[int, int, float]]:
+    """Ścieżka palca jak u człowieka: [(x, y, pauza_s_przed_punktem)].
+
+    - łuk (krzywa Béziera z losowym wygięciem w górę/dół), nie prosta,
+    - profil prędkości "minimum jerk": powolny start, szybki środek,
+      długie hamowanie (lekko asymetryczne - ręka szybciej rusza niż staje),
+    - drżenie palca (+-1-3 px), nierówne odstępy czasu między punktami,
+    - przytrzymanie po dotknięciu i przed puszczeniem, czasem lekkie
+      przejechanie za cel i cofnięcie.
+    k = skala px (szerokość ekranu / 1080)."""
+    n = random.randint(9, 14)
+    bend = random.choice((-1, 1)) * random.uniform(8, 38) * k   # wygięcie łuku
+    cx = x1 + (x2 - x1) * random.uniform(0.35, 0.6)
+    cy = (y1 + y2) / 2 + bend
+    overshoot = random.random() < 0.3
+    pts: list[tuple[int, int, float]] = [(x1, y1, 0.0)]
+    hold = random.uniform(0.06, 0.18)            # palec "łapie" gałkę
+    prev_s = 0.0
+    for i in range(1, n + 1):
+        tau = i / n
+        tau = tau ** random.uniform(0.85, 0.95) if i < n else 1.0   # szybciej rusza
+        s = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5            # minimum jerk
+        u = 1 - s
+        bx = u * u * x1 + 2 * u * s * cx + s * s * x2
+        by = u * u * y1 + 2 * u * s * cy + s * s * y2
+        jit = 0 if i == n else 2.5 * k
+        x = bx + random.uniform(-jit, jit)
+        y = by + random.uniform(-jit, jit)
+        dt = (s - prev_s) * ms / 1000 * random.uniform(0.75, 1.25)
+        prev_s = s
+        pts.append((int(round(x)), int(round(y)), hold + dt if i == 1 else dt))
+    if overshoot:  # lekko za daleko, potem cofnięcie
+        ox = random.uniform(8, 25) * k
+        pts[-1] = (int(x2 + ox), pts[-1][1] + random.randint(-3, 3), pts[-1][2])
+        pts.append((int(x2 + ox * random.uniform(0.1, 0.4)), y2 + random.randint(-3, 3),
+                    random.uniform(0.05, 0.12)))
+    # przytrzymanie przed puszczeniem (UP w tym samym miejscu)
+    lx, ly, _ = pts[-1]
+    pts.append((lx, ly, random.uniform(0.04, 0.16)))
+    return pts
 
 
 def load_config(serial: str) -> LootConfig:

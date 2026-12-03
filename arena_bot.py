@@ -158,6 +158,26 @@ class ADB:
     def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int) -> None:
         self._run(["shell", "input", "swipe", str(x1), str(y1), str(x2), str(y2), str(int(ms))])
 
+    def drag(self, points: list[tuple[int, int, float]]) -> bool:
+        """Ruch palca po dowolnej ścieżce: [(x, y, pauza_s_przed_punktem)].
+        Pierwszy punkt = dotknięcie, ostatni = puszczenie. Jedno wywołanie
+        adb (`input motionevent`, Android 9+). False = brak motionevent."""
+        if getattr(self, "_no_motionevent", False):
+            return False
+        cmds = []
+        for i, (x, y, pause) in enumerate(points):
+            if pause > 0.005 and i:
+                cmds.append(f"sleep {pause:.3f}")
+            act = "DOWN" if i == 0 else "UP" if i == len(points) - 1 else "MOVE"
+            cmds.append(f"input motionevent {act} {int(x)} {int(y)}")
+        out = self._run(["shell", "; ".join(cmds)], check=False,
+                        timeout=30).decode(errors="replace")
+        if "Error" in out or "Unknown" in out or "usage" in out.lower():
+            self._no_motionevent = True
+            log.info("[%s] input motionevent nieobsługiwany - zwykły swipe", self.serial)
+            return False
+        return True
+
     def stop_app(self, package: str) -> None:
         self._run(["shell", "am", "force-stop", package])
 
