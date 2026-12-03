@@ -74,7 +74,7 @@ class LootConfig(ab.Config):
     fast_screens: list = field(default_factory=lambda: ["main", "proceed", "leave_confirm"])
     # po dłuższym namyśle (powyżej tylu s) sprawdź ekran jeszcze raz przed kliknięciem
     confirm_after_s: float = 0.7
-    distraction_chance: float = 0.03
+    distraction_chance: float = 0.0   # bez "zagapień" (dłuższych przerw)
     # "przeczytanie" odkrytej karty przed tapnięciem dalej
     look_card_s: list = field(default_factory=lambda: [0.7, 1.6, 5.0])
     # ten sam przycisk ponownie dopiero po tylu s (gdy gra nie zareagowała)

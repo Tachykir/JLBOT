@@ -3,6 +3,7 @@
     {"serial": "emulator-5566", "name": "loot"}
   ],
   "reaction_s": [0.25, 0.6, 3.5],
+  "distraction_chance": 0,
   "fast_reaction_s": [0.1, 0.28, 1.2],
   "retry_after_s": 8,
   "swipe_ms": [600, 1400],
