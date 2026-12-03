@@ -62,11 +62,17 @@ ACTIONS = {
 @dataclass
 class LootConfig(ab.Config):
     screen_threshold: float = 0.8
-    poll_interval: list = field(default_factory=lambda: [0.8, 2.0])
-    after_click_wait: list = field(default_factory=lambda: [1.2, 2.5])
+    # co ile s sprawdzać ekran, gdy nic do kliknięcia / po kliknięciu
+    poll_interval: list = field(default_factory=lambda: [0.25, 0.6])
+    after_click_wait: list = field(default_factory=lambda: [0.35, 0.8])
     # reakcja na przycisk [min, mediana, max] s
-    reaction_s: list = field(default_factory=lambda: [0.35, 0.9, 5.0])
-    distraction_chance: float = 0.04
+    reaction_s: list = field(default_factory=lambda: [0.25, 0.6, 3.5])
+    # szybsza reakcja na powtarzalne JUST LOOT i PROCEED (wprawiona ręka)
+    fast_reaction_s: list = field(default_factory=lambda: [0.1, 0.28, 1.2])
+    fast_screens: list = field(default_factory=lambda: ["main", "proceed"])
+    # po dłuższym namyśle (powyżej tylu s) sprawdź ekran jeszcze raz przed kliknięciem
+    confirm_after_s: float = 0.7
+    distraction_chance: float = 0.03
     # "przeczytanie" odkrytej karty przed tapnięciem dalej
     look_card_s: list = field(default_factory=lambda: [0.7, 1.6, 5.0])
     # ten sam przycisk ponownie dopiero po tylu s (gdy gra nie zareagowała)
@@ -136,13 +142,13 @@ class LootBot(ab.ArenaBot):
     def _ready(self, key: str) -> bool:
         return time.monotonic() - self._last_action.get(key, -1e9) >= self.cfg.retry_after_s
 
-    def _react(self) -> bool:
-        """Ludzki czas reakcji; False = zatrzymano w trakcie."""
-        delay = ab.human_pause(*self.cfg.reaction_s)
+    def _react(self, fast: bool = False) -> float | None:
+        """Ludzki czas reakcji; zwraca odczekany czas, None = zatrzymano."""
+        delay = ab.human_pause(*(self.cfg.fast_reaction_s if fast else self.cfg.reaction_s))
         if random.random() < self.cfg.distraction_chance:
             delay += ab.human_pause(*self.cfg.distraction_s)
         self.stop.wait(delay)
-        return not self.stop.is_set()
+        return None if self.stop.is_set() else delay
 
     def _tap(self, key: str, rect, img, mx=None, my=None, score=1.0) -> None:
         mx = self.cfg.click_margin_x if mx is None else mx
@@ -162,11 +168,13 @@ class LootBot(ab.ArenaBot):
             return False
         if not self._ready(name):
             return False  # dopiero kliknięte - czekamy, aż gra zareaguje
-        if not self._react():
+        delay = self._react(fast=name in self.cfg.fast_screens)
+        if delay is None:
             return False
-        img, det = self._detect()  # po namyśle: czy to dalej ten sam ekran?
-        if det.screen != name:
-            return False
+        if delay > self.cfg.confirm_after_s:
+            img, det = self._detect()  # po dłuższym namyśle: dalej ten sam ekran?
+            if det.screen != name:
+                return False
 
         if name == "main":
             self._tap("just_loot", det.button, img, 0.18, 0.18, det.score)
