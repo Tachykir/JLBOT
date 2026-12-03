@@ -272,8 +272,9 @@ def human_drag_path(x1: int, y1: int, x2: int, y2: int, ms: int,
     - palec ląduje i lekko się poprawia (1-2 drobne ruchy w miejscu),
     - tor: krzywa Béziera z dwoma losowymi punktami kontrolnymi - raz łuk,
       raz "S", raz prawie prosto, z dryfem w pionie,
-    - prędkość: powolny start, szybki środek, długie hamowanie; na to losowe
-      wahania tempa i czasem zawahanie w połowie drogi,
+    - prędkość: płynnie od zera do maksimum i z powrotem do zera (profil
+      "minimum jerk"), z łagodną falą tempa i czasem płynnym zwolnieniem
+      w połowie drogi - bez nagłych przyspieszeń i hamowań,
     - drżenie palca: płynne (skorelowane), nie skaczące punkt po punkcie,
     - koniec: przytrzymanie, czasem za daleko i cofnięcie albo
       dociśnięcie do końca toru.
@@ -297,41 +298,56 @@ def human_drag_path(x1: int, y1: int, x2: int, y2: int, ms: int,
     c1 = (cx0 + dx * r(0.2, 0.4), cy0 + s1 * amp * r(0.5, 1.0))
     c2 = (cx0 + dx * r(0.55, 0.8), y2 + s2 * amp * r(0.3, 1.0))
 
-    n = random.randint(13, 20)
-    # tempo: minimum jerk z losowym zniekształceniem czasu
-    warp = r(0.75, 1.0)
-    hes_at = r(0.3, 0.7) if random.random() < 0.35 else None   # zawahanie
-    tremor = [0.0, 0.0]
-    prev_s, prev_tau = 0.0, 0.0
+    # 3) tempo - wszystko płynne, bez skoków prędkości:
+    #   punkty co równy kawałek CZASU, położenie wg profilu "minimum jerk"
+    #   (start i koniec z prędkością 0); na czas nakładamy łagodny mnożnik
+    #   prędkości: wolna fala tempa, lekka asymetria (szybciej rusza niż
+    #   staje) i czasem zawahanie = płynne zwolnienie i ponowne przyspieszenie
+    fine = np.linspace(0.0, 1.0, 401)
+    m = 1 + r(0.05, 0.18) * np.sin(2 * np.pi * r(0.4, 1.1) * fine + r(0, 2 * np.pi))
+    m *= 1 + r(0.0, 0.35) * (0.5 - fine)
+    if random.random() < 0.35:
+        h, w = r(0.35, 0.65), r(0.11, 0.17)
+        m *= 1 - r(0.35, 0.6) * np.exp(-((fine - h) / w) ** 2)
+    warp = np.concatenate(([0.0], np.cumsum((m[1:] + m[:-1]) / 2)))
+    warp /= warp[-1]
+    tail = 0.0
+    end = random.random()
+    if end < 0.3:      # za daleko - potem cofnięcie
+        tail = r(15, 50) * k
+    elif end < 0.5:    # dociśnięcie kawałek dalej
+        tail = r(5, 15) * k
+    xe = x2 + tail
+
+    n = random.randint(20, 28)
+    dt = ms / 1000 / n
     amp_t = r(3.0, 7.0) * k
+    tremor = [0.0, 0.0]
     for i in range(1, n + 1):
-        tau = (i / n) ** warp if i < n else 1.0
+        t = i / n
+        tau = float(np.interp(t, fine, warp))
         s = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5
         u = 1 - s
-        bx = u ** 3 * cx0 + 3 * u * u * s * c1[0] + 3 * u * s * s * c2[0] + s ** 3 * x2
+        bx = u ** 3 * cx0 + 3 * u * u * s * c1[0] + 3 * u * s * s * c2[0] + s ** 3 * xe
         by = u ** 3 * cy0 + 3 * u * u * s * c1[1] + 3 * u * s * s * c2[1] + s ** 3 * y2
-        # płynne drżenie (losowy spacer z wygaszaniem), znika przy końcu
-        tremor = [0.6 * t + r(-amp_t, amp_t) for t in tremor]
-        fade = 0.3 if i >= n - 1 else 1.0
-        x, y = bx + tremor[0] * fade, by + tremor[1] * fade
-        dt = (s - prev_s) * ms / 1000 * r(0.6, 1.4)
-        if hes_at is not None and prev_tau < hes_at <= tau:
-            dt += r(0.06, 0.25)          # zawahanie w połowie
-        prev_s, prev_tau = s, tau
-        pts.append((int(round(x)), int(round(y)), hold + dt if i == 1 else dt))
-        hold = 0.0
+        # drżenie: wolno zmienne, zerowe na starcie i na końcu ruchu
+        tremor = [0.8 * v + 0.2 * r(-amp_t, amp_t) * 2.5 for v in tremor]
+        env = np.sin(np.pi * t)
+        x, y = bx + 0.3 * tremor[0] * env, by + tremor[1] * env
+        pts.append((int(round(x)), int(round(y)), (hold if i == 1 else 0.0) + dt))
 
-    # 3) koniec
-    end = random.random()
+    # 4) koniec: przy przejechaniu - spokojne cofnięcie (też od prędkości 0)
+    if end < 0.3:
+        back = tail * r(0.6, 1.0)
+        steps = random.randint(3, 5)
+        bdt = r(0.15, 0.3) / steps
+        lx, ly, _ = pts[-1]
+        for j in range(1, steps + 1):
+            q = j / steps
+            q = 10 * q ** 3 - 15 * q ** 4 + 6 * q ** 5
+            pts.append((int(round(lx - back * q)), ly, bdt))
     lx, ly, _ = pts[-1]
-    if end < 0.3:      # za daleko i cofnięcie
-        ox = r(15, 50) * k
-        pts[-1] = (int(lx + ox), ly + random.randint(-4, 4), pts[-1][2])
-        pts.append((int(lx + ox * r(0.0, 0.4)), ly + random.randint(-4, 4), r(0.05, 0.15)))
-    elif end < 0.5:    # dociśnięcie jeszcze kawałek w prawo
-        pts.append((int(lx + r(4, 15) * k), ly + random.randint(-3, 3), r(0.08, 0.2)))
-    lx, ly, _ = pts[-1]
-    pts.append((lx + random.randint(-1, 1), ly + random.randint(-1, 1), r(0.04, 0.22)))
+    pts.append((lx, ly, r(0.06, 0.22)))   # przytrzymanie przed puszczeniem
     return pts
 
 
