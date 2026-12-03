@@ -283,15 +283,15 @@ def human_drag_path(x1: int, y1: int, x2: int, y2: int, ms: int,
     # 1) palec ląduje i się poprawia
     cx0, cy0 = float(x1), float(y1)
     for _ in range(random.choice((0, 1, 1, 2))):
-        cx0 += r(-6, 6) * k
-        cy0 += r(-5, 5) * k
+        cx0 += r(-10, 10) * k
+        cy0 += r(-8, 8) * k
         pts.append((int(cx0), int(cy0), r(0.04, 0.14)))
     hold = r(0.05, 0.2)
 
     # 2) tor: dwa punkty kontrolne, każdy wygięty niezależnie
     dx = x2 - cx0
     shape = random.random()
-    amp = 0 if shape < 0.15 else r(15, 60) * k          # 15% prawie prosto
+    amp = r(5, 15) * k if shape < 0.08 else r(35, 110) * k   # 8% prawie prosto
     s1 = random.choice((-1, 1))
     s2 = s1 if shape < 0.6 else -s1                      # łuk albo "S"
     c1 = (cx0 + dx * r(0.2, 0.4), cy0 + s1 * amp * r(0.5, 1.0))
@@ -303,7 +303,7 @@ def human_drag_path(x1: int, y1: int, x2: int, y2: int, ms: int,
     hes_at = r(0.3, 0.7) if random.random() < 0.35 else None   # zawahanie
     tremor = [0.0, 0.0]
     prev_s, prev_tau = 0.0, 0.0
-    amp_t = r(1.5, 4.5) * k
+    amp_t = r(3.0, 7.0) * k
     for i in range(1, n + 1):
         tau = (i / n) ** warp if i < n else 1.0
         s = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5
@@ -325,7 +325,7 @@ def human_drag_path(x1: int, y1: int, x2: int, y2: int, ms: int,
     end = random.random()
     lx, ly, _ = pts[-1]
     if end < 0.3:      # za daleko i cofnięcie
-        ox = r(10, 35) * k
+        ox = r(15, 50) * k
         pts[-1] = (int(lx + ox), ly + random.randint(-4, 4), pts[-1][2])
         pts.append((int(lx + ox * r(0.0, 0.4)), ly + random.randint(-4, 4), r(0.05, 0.15)))
     elif end < 0.5:    # dociśnięcie jeszcze kawałek w prawo
