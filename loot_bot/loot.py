@@ -1,0 +1,297 @@
+"""
+loot.py
+=======
+Bot pętli JUST LOOT w Just Loot (LDPlayer, ADB):
+
+  ekran główny        -> JUST LOOT (pojedyncze tapnięcie, nie "hold")
+  walka               -> czeka; po walce PROCEED
+  potion / treasure /
+  shrine              -> LEAVE ROOM
+  Depth Rift          -> ABYSSAL, potem przeciągnięcie suwaka "SLIDE TO ENTER"
+  walka w rifcie      -> czeka (STOP nigdy nie jest klikany)
+  Through the Rift    -> CONTINUE
+  drop (zakryta karta)-> tap w kartę, tap w odkrytą kartę, Keep Current
+
+Każde kliknięcie w losowy punkt przycisku, z ludzkim czasem reakcji.
+Harmonogram (start od / koniec) i licznik kliknięć jak w bocie areny.
+
+    python loot_bot/gui.py              # okno
+    python loot_bot/loot.py --serial emulator-5566
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import random
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+import cv2
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.append(str(HERE.parent))  # arena_bot (ADB, harmonogram) z katalogu wyżej
+
+import arena_bot as ab  # noqa: E402
+import screens  # noqa: E402
+
+log = logging.getLogger("loot")
+DEBUG_DIR = HERE / "debug"
+CONFIG_PATH = HERE / "config.json"
+
+# klucze kliknięć -> opis (GUI, log)
+ACTIONS = {
+    "just_loot": "JUST LOOT",
+    "proceed": "PROCEED",
+    "leave_room": "LEAVE ROOM",
+    "abyssal": "ABYSSAL",
+    "rift_swipe": "suwak riftu",
+    "continue": "CONTINUE",
+    "reveal": "odkrycie karty",
+    "card": "odkryta karta",
+    "keep_current": "Keep Current",
+}
+
+
+@dataclass
+class LootConfig(ab.Config):
+    screen_threshold: float = 0.8
+    poll_interval: list = field(default_factory=lambda: [0.8, 2.0])
+    after_click_wait: list = field(default_factory=lambda: [1.2, 2.5])
+    # reakcja na przycisk [min, mediana, max] s
+    reaction_s: list = field(default_factory=lambda: [0.35, 0.9, 5.0])
+    distraction_chance: float = 0.04
+    # "przeczytanie" odkrytej karty przed tapnięciem dalej
+    look_card_s: list = field(default_factory=lambda: [0.7, 1.6, 5.0])
+    # ten sam przycisk ponownie dopiero po tylu s (gdy gra nie zareagowała)
+    retry_after_s: float = 8.0
+    swipe_ms: list = field(default_factory=lambda: [450, 900])
+    # bez zmiany ekranu przez tyle s -> zapis zrzutu do loot_bot/debug
+    stuck_after_s: float = 240.0
+
+
+@dataclass
+class LootFrame:
+    serial: str
+    frame: np.ndarray
+    det: screens.Detection
+
+
+class LootBot(ab.ArenaBot):
+    START_MSG = "start - pętla JUST LOOT"
+
+    def __init__(self, cfg: LootConfig, adb_path: str, stop: threading.Event,
+                 on_click: Callable[[ab.ClickEvent], None] | None = None,
+                 on_frame: Callable[[LootFrame], None] | None = None):
+        super().__init__(cfg, adb_path, stop, on_click=on_click)
+        self.cfg: LootConfig = cfg
+        self.on_loot_frame = on_frame
+        self.screens = screens.ScreenDetector(cfg.screen_threshold)
+        self.stats = {"loot": 0, "fights": 0, "rooms": 0, "rifts": 0, "rifts_abyssal": 0,
+                      "drops": 0, "keep": 0}
+        self.screen: str | None = "?"
+        self._screen_since = time.monotonic()
+        self._stuck_saved = False
+        self._last_action: dict[str, float] = {}
+        self._revealed_at: float | None = None  # po odkryciu karty czekamy na nią
+        self._card_taps = 0
+
+    # ------------------------------------------------------------ pomocnicze
+    def _detect(self) -> tuple[np.ndarray, screens.Detection]:
+        img = self.adb.screenshot()
+        det = self.screens.detect(img)
+        if self.on_loot_frame:
+            self.on_loot_frame(LootFrame(self.cfg.serial, img, det))
+        return img, det
+
+    def _note_screen(self, img: np.ndarray, det: screens.Detection) -> None:
+        if det.screen != self.screen:
+            if det.screen is not None:
+                # nowy znany ekran: przyciski znów można klikać od razu
+                # (nieznany = animacja/walka - wtedy blokada zostaje)
+                self._last_action = {}
+            self.screen = det.screen
+            self._screen_since = time.monotonic()
+            self._stuck_saved = False
+            log.debug("[%s] ekran: %s (%.2f)", self.tag, det.screen or "nieznany", det.score)
+            return
+        if (not self._stuck_saved
+                and time.monotonic() - self._screen_since > self.cfg.stuck_after_s):
+            self._stuck_saved = True
+            try:
+                DEBUG_DIR.mkdir(exist_ok=True)
+                path = DEBUG_DIR / time.strftime(f"stuck_{det.screen or 'nieznany'}_%Y%m%d_%H%M%S.png")
+                cv2.imwrite(str(path), img)
+                log.warning("[%s] ten sam ekran (%s) od %d s - zrzut: %s", self.tag,
+                            det.screen or "nieznany", int(self.cfg.stuck_after_s), path.name)
+            except Exception as e:
+                log.warning("[%s] ten sam ekran od dawna (zrzut nieudany: %s)", self.tag, e)
+
+    def _ready(self, key: str) -> bool:
+        return time.monotonic() - self._last_action.get(key, -1e9) >= self.cfg.retry_after_s
+
+    def _react(self) -> bool:
+        """Ludzki czas reakcji; False = zatrzymano w trakcie."""
+        delay = ab.human_pause(*self.cfg.reaction_s)
+        if random.random() < self.cfg.distraction_chance:
+            delay += ab.human_pause(*self.cfg.distraction_s)
+        self.stop.wait(delay)
+        return not self.stop.is_set()
+
+    def _tap(self, key: str, rect, img, mx=None, my=None, score=1.0) -> None:
+        mx = self.cfg.click_margin_x if mx is None else mx
+        my = self.cfg.click_margin_y if my is None else my
+        x, y = self.tap_in(key, rect, img, mx, my, score)
+        self._last_action[key] = time.monotonic()
+        log.info("[%s] %s (%d, %d)", self.tag, ACTIONS.get(key, key), x, y)
+
+    # ------------------------------------------------------------ pętla
+    def step(self) -> bool:
+        img, det = self._detect()
+        self._note_screen(img, det)
+        name = det.screen
+        if name is None:
+            return self._unknown(img)
+        if name == "combat_enter":
+            return False
+        if not self._ready(name):
+            return False  # dopiero kliknięte - czekamy, aż gra zareaguje
+        if not self._react():
+            return False
+        img, det = self._detect()  # po namyśle: czy to dalej ten sam ekran?
+        if det.screen != name:
+            return False
+
+        if name == "main":
+            self._tap("just_loot", det.button, img, 0.18, 0.18, det.score)
+            self._last_action["main"] = time.monotonic()
+            self.stats["loot"] += 1
+        elif name == "proceed":
+            self._tap("proceed", det.button, img, score=det.score)
+            self._last_action["proceed"] = time.monotonic()
+            self.stats["fights"] += 1
+        elif name == "leave_room":
+            self._tap("leave_room", det.button, img, 0.1, 0.22, det.score)
+            self.stats["rooms"] += 1
+        elif name == "continue":
+            self._tap("continue", det.button, img, score=det.score)
+        elif name == "reveal":
+            self._tap("reveal", screens.ref_rect(img, screens.CARD_AREA), img, 0.0, 0.0)
+            self._revealed_at = time.monotonic()
+            self._card_taps = 0
+            self.stats["drops"] += 1
+        elif name == "keep_current":
+            self._tap("keep_current", det.button, img, 0.25, 0.22, det.score)
+            self._last_action["keep_current"] = time.monotonic()
+            self._revealed_at = None
+            self.stats["keep"] += 1
+        elif name == "rift":
+            self.enter_rift(img)
+            self._last_action["rift"] = time.monotonic()
+        return True
+
+    def _unknown(self, img: np.ndarray) -> bool:
+        """Nieznany ekran: walka (czekamy) albo odkryta karta dropu (tap)."""
+        if self._revealed_at is None:
+            return False
+        since = time.monotonic() - self._revealed_at
+        if since > 45 or self._card_taps >= 3:
+            self._revealed_at = None
+            return False
+        if since < 1.0 or not self._ready("card"):
+            return False
+        self.stop.wait(ab.human_pause(*self.cfg.look_card_s))
+        if self.stop.is_set():
+            return False
+        img, det = self._detect()
+        if det.screen is not None:
+            return False
+        self._tap("card", screens.ref_rect(img, screens.CARD_AREA), img, 0.0, 0.0)
+        self._card_taps += 1
+        return True
+
+    def enter_rift(self, img: np.ndarray) -> None:
+        """Wybierz ABYSSAL (gałka suwaka robi się czerwona) i przeciągnij suwak."""
+        for _ in range(3):
+            if screens.knob_color(img) == "red" or self.stop.is_set():
+                break
+            ab_det = self.screens.find_abyssal(img)
+            if ab_det.button is None:
+                break
+            self._tap("abyssal", ab_det.button, img, 0.12, 0.22, ab_det.score)
+            self.stop.wait(ab.human_pause(*self.cfg.nav_reaction_s))
+            img = self.adb.screenshot()
+        abyssal = screens.knob_color(img) == "red"
+        if not abyssal:
+            log.warning("[%s] nie udało się wybrać ABYSSAL - wchodzę w wybrany rift", self.tag)
+        self.stop.wait(ab.human_pause(0.3, 0.7, 2.5))
+        if self.stop.is_set():
+            return
+        self.swipe_slider(img)
+        self.stats["rifts"] += 1
+        self.stats["rifts_abyssal"] += int(abyssal)
+
+    def swipe_slider(self, img: np.ndarray) -> None:
+        kx1, ky1, kx2, ky2 = screens.ref_rect(img, screens.SLIDER_KNOB)
+        fx, fy = self.clickers.setdefault("rift_swipe", ab.RandomClicker()).pick(0.2, 0.25)
+        x1 = int(kx1 + fx * (kx2 - kx1))
+        y1 = int(ky1 + fy * (ky2 - ky1))
+        ex1, ex2 = screens.ref_rect(img, (screens.SLIDER_END_X[0], 0, screens.SLIDER_END_X[1], 0))[::2]
+        x2 = random.randint(ex1, ex2)
+        y2 = y1 + random.randint(-int(0.012 * img.shape[0]), int(0.012 * img.shape[0]))
+        ms = random.randint(*self.cfg.swipe_ms)
+        self.adb.swipe(x1, y1, x2, y2, ms)
+        self.taps_sent["rift_swipe"] = self.taps_sent.get("rift_swipe", 0) + 1
+        self._last_action["rift_swipe"] = time.monotonic()
+        if self.on_click:
+            self.on_click(ab.ClickEvent(self.cfg.serial, "rift_swipe", fx, fy, x1, y1, 1.0,
+                                        img[ky1:ky2, kx1:kx2].copy()))
+        log.info("[%s] suwak riftu (%d, %d) -> (%d, %d) %d ms", self.tag, x1, y1, x2, y2, ms)
+
+    def run(self) -> None:
+        super().run()
+        s = self.stats
+        log.info("[%s] podsumowanie: JUST LOOT %d, walki %d, pokoje %d, rifty %d (abyssal %d), "
+                 "dropy %d", self.tag, s["loot"], s["fights"], s["rooms"], s["rifts"],
+                 s["rifts_abyssal"], s["drops"])
+
+
+def load_config(serial: str) -> LootConfig:
+    for inst in ab.load_instances(CONFIG_PATH):
+        if inst.get("serial") == serial:
+            return LootConfig.from_dict(inst)
+    return LootConfig(serial=serial)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Just Loot - pętla JUST LOOT")
+    ap.add_argument("--serial", help="urządzenie (domyślnie pierwsze z adb devices)")
+    ap.add_argument("--adb", default=os.environ.get("ADB_PATH") or ab.default_adb_path())
+    ap.add_argument("--stop-after", metavar="MIN|HH:MM")
+    ap.add_argument("--start-at", metavar="HH:MM")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    serial = args.serial or next(iter(ab.list_devices(args.adb)), None)
+    if not serial:
+        log.error("Brak urządzeń - sprawdź `adb devices`")
+        sys.exit(1)
+    stop = threading.Event()
+    bot = LootBot(load_config(serial), args.adb, stop)
+    if args.stop_after or args.start_at:
+        bot.start_at, bot.stop_at = ab.make_window(args.start_at or "", args.stop_after or "")
+    try:
+        bot.run()
+    except KeyboardInterrupt:
+        stop.set()
+
+
+if __name__ == "__main__":
+    main()

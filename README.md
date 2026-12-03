@@ -15,6 +15,9 @@ Odchudzony fork Dust Mine Bota (LDPlayer przez ADB, działa w tle). Bot:
 - Każde kliknięcie trafia w losowy punkt przycisku (gęściej przy środku,
   z dala od ramki), nigdy w ten sam punkt co poprzednio. Przerwy też są losowe.
 
+> Drugi bot – pętla JUST LOOT (walki, pokoje, rifty Abyssal, dropy) – jest
+> w katalogu [`loot_bot/`](loot_bot/README.md), start: `loot_bot\start.bat`.
+
 ## Uruchomienie
 
 ```bash

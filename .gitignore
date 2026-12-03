@@ -4,3 +4,6 @@ __pycache__/
 config.json
 clicks.json
 leaderboard.csv
+loot_bot/config.json
+loot_bot/clicks.json
+loot_bot/debug/

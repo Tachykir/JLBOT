@@ -155,6 +155,9 @@ class ADB:
         y2 = y + random.randint(-2, 2)
         self._run(["shell", "input", "swipe", str(x), str(y), str(x2), str(y2), str(int(hold_ms))])
 
+    def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int) -> None:
+        self._run(["shell", "input", "swipe", str(x1), str(y1), str(x2), str(y2), str(int(ms))])
+
     def stop_app(self, package: str) -> None:
         self._run(["shell", "am", "force-stop", package])
 
@@ -335,6 +338,8 @@ class FrameEvent:
 
 
 class ArenaBot:
+    START_MSG = "start - czekam na RUN 10 MORE"
+
     def __init__(self, cfg: Config, adb_path: str, stop: threading.Event,
                  on_click: Callable[[ClickEvent], None] | None = None,
                  on_frame: Callable[[FrameEvent], None] | None = None,
@@ -544,7 +549,7 @@ class ArenaBot:
         return False
 
     def run(self) -> None:
-        log.info("[%s] start - czekam na RUN 10 MORE", self.tag)
+        log.info("[%s] %s", self.tag, self.START_MSG)
         while not self.stop.is_set():
             try:
                 if self._schedule_tick():
