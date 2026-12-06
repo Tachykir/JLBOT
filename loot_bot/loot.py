@@ -90,6 +90,9 @@ class LootConfig(ab.Config):
     # podgląd na żywo (strumień wideo z emulatora) zamiast zrzutów ekranu;
     # gdy nie działa, bot sam wraca do zrzutów
     live_view: bool = True
+    # klatka z podglądu starsza niż tyle s = sprawdź zwykłym zrzutem (przy
+    # nieruchomym ekranie emulator potrafi nie wysłać ostatniej zmiany)
+    live_max_age_s: float = 1.0
 
 
 @dataclass
@@ -116,6 +119,7 @@ class LootBot(ab.ArenaBot):
         self.live = (stream.ScreenStream(adb_path, cfg.serial, no_window=ab._NO_WINDOW)
                      if cfg.live_view else None)
         self.live_used = False
+        self._src_count = {"live": 0, "shot": 0}   # skąd brane klatki (do okna)
         self._frame_t = time.monotonic()
         self._screen_since = time.monotonic()
         self._stuck_saved = False
@@ -130,15 +134,26 @@ class LootBot(ab.ArenaBot):
         old = self.timing.get(key)
         self.timing[key] = ms if old is None else 0.8 * old + 0.2 * ms
 
+    def source_share(self) -> float | None:
+        """Ułamek klatek z podglądu na żywo (od ostatniego pytania)."""
+        n = self._src_count["live"] + self._src_count["shot"]
+        if not n:
+            return None
+        share = self._src_count["live"] / n
+        self._src_count = {"live": 0, "shot": 0}
+        return share
+
     def screenshot(self) -> np.ndarray:
         """Najnowsza klatka podglądu na żywo, a gdy go nie ma - zrzut ekranu."""
         live = self.live.latest() if self.live else None
-        if live is not None:
+        if live is not None and time.monotonic() - live[1] <= self.cfg.live_max_age_s:
             img, t = live
             self._frame_t = t
             self.live_used = True
+            self._src_count["live"] += 1
             return img
         self.live_used = False
+        self._src_count["shot"] += 1
         self._frame_t = t0 = time.monotonic()
         img = self.adb.screenshot()
         self._time("shot", t0)

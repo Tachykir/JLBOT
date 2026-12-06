@@ -323,8 +323,12 @@ class App:
             self.stats_var.set("–")
         t = self.bot.timing if self.bot else {}
         if t:
-            src = ("obraz: na żywo" if self.bot.live_used
-                   else f"obraz: zrzuty ekranu ({t.get('shot', 0):.0f} ms)")
+            share = self.bot.source_share()
+            if share is not None:
+                self._live_share = share
+            share = getattr(self, "_live_share", 0.0)
+            src = (f"obraz: na żywo {share:.0%}, zrzuty {1 - share:.0%}"
+                   + (f" ({t['shot']:.0f} ms)" if "shot" in t else ""))
             self.timing_var.set(f"{src} · rozpoznanie {t.get('detect', 0):.0f} ms · "
                                 f"tapnięcie {t.get('tap', 0):.0f} ms")
         sess = sum(self.session_taps.values())
