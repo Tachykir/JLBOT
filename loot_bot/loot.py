@@ -66,12 +66,15 @@ ACTIONS = {
 class LootConfig(ab.Config):
     screen_threshold: float = 0.8
     # co ile s sprawdzać ekran, gdy nic do kliknięcia / po kliknięciu
-    poll_interval: list = field(default_factory=lambda: [0.25, 0.6])
-    after_click_wait: list = field(default_factory=lambda: [0.35, 0.8])
-    # reakcja na przycisk [min, mediana, max] s
-    reaction_s: list = field(default_factory=lambda: [0.25, 0.6, 3.5])
+    # (po kliknięciu nie trzeba długo czekać - ten sam przycisk i tak nie
+    # zostanie kliknięty drugi raz, dopóki ekran się nie zmieni)
+    poll_interval: list = field(default_factory=lambda: [0.1, 0.25])
+    after_click_wait: list = field(default_factory=lambda: [0.05, 0.15])
+    # reakcja na przycisk [min, mediana, max] s - liczona od chwili zrobienia
+    # zrzutu, więc czas zrzutu i rozpoznawania już się w nią wlicza
+    reaction_s: list = field(default_factory=lambda: [0.2, 0.45, 2.5])
     # szybsza reakcja na powtarzalne JUST LOOT i PROCEED (wprawiona ręka)
-    fast_reaction_s: list = field(default_factory=lambda: [0.1, 0.28, 1.2])
+    fast_reaction_s: list = field(default_factory=lambda: [0.12, 0.2, 0.7])
     fast_screens: list = field(default_factory=lambda: ["main", "proceed", "leave_confirm"])
     # po dłuższym namyśle (powyżej tylu s) sprawdź ekran jeszcze raz przed kliknięciem
     confirm_after_s: float = 0.7
@@ -79,7 +82,7 @@ class LootConfig(ab.Config):
     # "przeczytanie" odkrytej karty przed tapnięciem dalej
     look_card_s: list = field(default_factory=lambda: [0.7, 1.6, 5.0])
     # ten sam przycisk ponownie dopiero po tylu s (gdy gra nie zareagowała)
-    retry_after_s: float = 8.0
+    retry_after_s: float = 3.0
     swipe_ms: list = field(default_factory=lambda: [600, 1400])   # sam ruch palca
     # bez zmiany ekranu przez tyle s -> zapis zrzutu do loot_bot/debug
     stuck_after_s: float = 240.0
@@ -105,6 +108,8 @@ class LootBot(ab.ArenaBot):
         self.stats = {"loot": 0, "fights": 0, "rooms": 0, "rifts": 0, "rifts_abyssal": 0,
                       "drops": 0, "keep": 0, "runes": 0, "eggs": 0}
         self.screen: str | None = "?"
+        self.timing: dict[str, float] = {}   # średnie czasy etapów (ms)
+        self._frame_t = time.monotonic()
         self._screen_since = time.monotonic()
         self._stuck_saved = False
         self._last_action: dict[str, float] = {}
@@ -112,9 +117,19 @@ class LootBot(ab.ArenaBot):
         self._card_taps = 0
 
     # ------------------------------------------------------------ pomocnicze
+    def _time(self, key: str, t0: float) -> None:
+        """Średni czas etapu w ms (do okna i logu)."""
+        ms = 1000 * (time.monotonic() - t0)
+        old = self.timing.get(key)
+        self.timing[key] = ms if old is None else 0.8 * old + 0.2 * ms
+
     def _detect(self) -> tuple[np.ndarray, screens.Detection]:
+        self._frame_t = t0 = time.monotonic()
         img = self.adb.screenshot()
+        self._time("shot", t0)
+        t1 = time.monotonic()
         det = self.screens.detect(img)
+        self._time("detect", t1)
         if self.on_loot_frame:
             self.on_loot_frame(LootFrame(self.cfg.serial, img, det))
         return img, det
@@ -150,13 +165,16 @@ class LootBot(ab.ArenaBot):
         delay = ab.human_pause(*(self.cfg.fast_reaction_s if fast else self.cfg.reaction_s))
         if random.random() < self.cfg.distraction_chance:
             delay += ab.human_pause(*self.cfg.distraction_s)
-        self.stop.wait(delay)
+        # ekran "widzimy" od chwili zrzutu - zrzut i rozpoznawanie już trwały
+        self.stop.wait(max(0.0, delay - (time.monotonic() - self._frame_t)))
         return None if self.stop.is_set() else delay
 
     def _tap(self, key: str, rect, img, mx=None, my=None, score=1.0) -> None:
         mx = self.cfg.click_margin_x if mx is None else mx
         my = self.cfg.click_margin_y if my is None else my
+        t0 = time.monotonic()
         x, y = self.tap_in(key, rect, img, mx, my, score)
+        self._time("tap", t0)
         self._last_action[key] = time.monotonic()
         log.info("[%s] %s (%d, %d)", self.tag, ACTIONS.get(key, key), x, y)
 

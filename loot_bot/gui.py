@@ -154,6 +154,8 @@ class App:
                   wraplength=520).pack(anchor="w")
         self.stats2_var = tk.StringVar()
         ttk.Label(st, textvariable=self.stats2_var, wraplength=520).pack(anchor="w")
+        self.timing_var = tk.StringVar()
+        ttk.Label(st, textvariable=self.timing_var, style="Dim.TLabel").pack(anchor="w")
         self.sent_var = tk.StringVar()
         ttk.Label(st, textvariable=self.sent_var).pack(anchor="w", pady=(6, 0))
         self.sent_detail_var = tk.StringVar()
@@ -319,6 +321,10 @@ class App:
                                 f"(abyssal {s['rifts_abyssal']}) · Keep Current {s['keep']} · runy {s['runes']} · jajka {s['eggs']}")
         elif not self.stats_var.get():
             self.stats_var.set("–")
+        t = self.bot.timing if self.bot else {}
+        if t:
+            self.timing_var.set("czasy: zrzut ekranu " + f"{t.get('shot', 0):.0f} ms · rozpoznanie "
+                                f"{t.get('detect', 0):.0f} ms · tapnięcie {t.get('tap', 0):.0f} ms")
         sess = sum(self.session_taps.values())
         total = sum(len(v) for v in self.clicks.values())
         self.sent_var.set(f"kliknięcia wysłane do gry: {sess} w tej sesji · łącznie {total}")
