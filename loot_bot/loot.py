@@ -40,6 +40,7 @@ sys.path.append(str(HERE.parent))  # arena_bot (ADB, harmonogram) z katalogu wy�
 
 import arena_bot as ab  # noqa: E402
 import screens  # noqa: E402
+import stream  # noqa: E402
 
 log = logging.getLogger("loot")
 DEBUG_DIR = HERE / "debug"
@@ -86,6 +87,9 @@ class LootConfig(ab.Config):
     swipe_ms: list = field(default_factory=lambda: [600, 1400])   # sam ruch palca
     # bez zmiany ekranu przez tyle s -> zapis zrzutu do loot_bot/debug
     stuck_after_s: float = 240.0
+    # podgląd na żywo (strumień wideo z emulatora) zamiast zrzutów ekranu;
+    # gdy nie działa, bot sam wraca do zrzutów
+    live_view: bool = True
 
 
 @dataclass
@@ -109,6 +113,9 @@ class LootBot(ab.ArenaBot):
                       "drops": 0, "keep": 0, "runes": 0, "eggs": 0}
         self.screen: str | None = "?"
         self.timing: dict[str, float] = {}   # średnie czasy etapów (ms)
+        self.live = (stream.ScreenStream(adb_path, cfg.serial, no_window=ab._NO_WINDOW)
+                     if cfg.live_view else None)
+        self.live_used = False
         self._frame_t = time.monotonic()
         self._screen_since = time.monotonic()
         self._stuck_saved = False
@@ -123,10 +130,22 @@ class LootBot(ab.ArenaBot):
         old = self.timing.get(key)
         self.timing[key] = ms if old is None else 0.8 * old + 0.2 * ms
 
-    def _detect(self) -> tuple[np.ndarray, screens.Detection]:
+    def screenshot(self) -> np.ndarray:
+        """Najnowsza klatka podglądu na żywo, a gdy go nie ma - zrzut ekranu."""
+        live = self.live.latest() if self.live else None
+        if live is not None:
+            img, t = live
+            self._frame_t = t
+            self.live_used = True
+            return img
+        self.live_used = False
         self._frame_t = t0 = time.monotonic()
         img = self.adb.screenshot()
         self._time("shot", t0)
+        return img
+
+    def _detect(self) -> tuple[np.ndarray, screens.Detection]:
+        img = self.screenshot()
         t1 = time.monotonic()
         det = self.screens.detect(img)
         self._time("detect", t1)
@@ -263,7 +282,7 @@ class LootBot(ab.ArenaBot):
                 break
             self._tap("abyssal", ab_det.button, img, 0.12, 0.22, ab_det.score)
             self.stop.wait(ab.human_pause(*self.cfg.nav_reaction_s))
-            img = self.adb.screenshot()
+            img = self.screenshot()
         abyssal = screens.knob_color(img) == "red"
         if not abyssal:
             log.warning("[%s] nie udało się wybrać ABYSSAL - wchodzę w wybrany rift", self.tag)
@@ -295,7 +314,17 @@ class LootBot(ab.ArenaBot):
                  x1, y1, x2, y2, ms, len(path))
 
     def run(self) -> None:
-        super().run()
+        if self.live and self.live.start():
+            # chwila na pierwszą klatkę, żeby nie zaczynać od zbędnego zrzutu
+            t0 = time.monotonic()
+            while (self.live.latest() is None and self.live.available
+                   and time.monotonic() - t0 < 4 and not self.stop.is_set()):
+                self.stop.wait(0.05)
+        try:
+            super().run()
+        finally:
+            if self.live:
+                self.live.stop()
         s = self.stats
         log.info("[%s] podsumowanie: JUST LOOT %d, walki %d, pokoje %d, rifty %d (abyssal %d), "
                  "dropy %d", self.tag, s["loot"], s["fights"], s["rooms"], s["rifts"],

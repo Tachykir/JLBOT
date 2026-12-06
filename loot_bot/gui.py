@@ -323,8 +323,10 @@ class App:
             self.stats_var.set("–")
         t = self.bot.timing if self.bot else {}
         if t:
-            self.timing_var.set("czasy: zrzut ekranu " + f"{t.get('shot', 0):.0f} ms · rozpoznanie "
-                                f"{t.get('detect', 0):.0f} ms · tapnięcie {t.get('tap', 0):.0f} ms")
+            src = ("obraz: na żywo" if self.bot.live_used
+                   else f"obraz: zrzuty ekranu ({t.get('shot', 0):.0f} ms)")
+            self.timing_var.set(f"{src} · rozpoznanie {t.get('detect', 0):.0f} ms · "
+                                f"tapnięcie {t.get('tap', 0):.0f} ms")
         sess = sum(self.session_taps.values())
         total = sum(len(v) for v in self.clicks.values())
         self.sent_var.set(f"kliknięcia wysłane do gry: {sess} w tej sesji · łącznie {total}")

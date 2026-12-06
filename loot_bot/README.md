@@ -21,6 +21,16 @@ Jeśli gra nie zareaguje, ten sam przycisk jest klikany ponownie dopiero po
 8 s. Jeśli ekran nie zmienia się przez 4 min, bot zapisuje zrzut do
 `loot_bot/debug/` (przyda się, gdy pojawi się nowy, nieznany ekran).
 
+## Podgląd na żywo
+
+Bot nie robi osobnego zrzutu przy każdym sprawdzeniu ekranu: odbiera obraz
+z emulatora jako strumień wideo (`screenrecord`, dekodowany pakietem `av`,
+który instaluje `start.bat`). Każda zmiana na ekranie dociera po ułamku
+sekundy, bez czekania na zrzut. Gdy strumień nie działa (brak pakietu `av`,
+emulator bez `screenrecord`), bot sam wraca do zrzutów ekranu - w oknie
+widać to w linii „obraz: na żywo / zrzuty ekranu”. Wyłączenie:
+`"live_view": false` w `config.json`.
+
 ## Uruchomienie
 
 Dwuklik `loot_bot\start.bat` (pobiera aktualizacje i otwiera okno), albo:
